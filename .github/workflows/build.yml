@@ -50,7 +50,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libx11-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev xvfb libgl1-mesa-dri mesa-utils
+            libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev libudev-dev xvfb libgl1-mesa-dri mesa-utils
 
       - name: macOS dependencies
         if: runner.os == 'macOS'

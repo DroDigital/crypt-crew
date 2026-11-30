@@ -27,7 +27,7 @@ file(GLOB_RECURSE CC_ENGINE_SOURCES CONFIGURE_DEPENDS src/engine/*.cpp src/engin
 add_library(cc_engine STATIC ${CC_ENGINE_SOURCES})
 target_include_directories(cc_engine PUBLIC src)
 target_include_directories(cc_engine SYSTEM PUBLIC ${CGLTF_INCLUDE_DIR})
-target_link_libraries(cc_engine PUBLIC raylib Jolt nlohmann_json::nlohmann_json)
+target_link_libraries(cc_engine PUBLIC raylib Jolt nlohmann_json::nlohmann_json PRIVATE SDL3::SDL3-static)
 target_compile_definitions(cc_engine PUBLIC CC_VERSION="${CC_VERSION}" $<$<CONFIG:Debug>:CC_DEBUG=1>)
 cc_warnings(cc_engine)
 

@@ -35,6 +35,7 @@ The boss roar and fire sounds are still synthesized by `tools/gen_audio.py`
 | cgltf (bundled in raylib) | - | MIT | Johannes Kuhlmann |
 | miniaudio (bundled in raylib) | - | Public domain / MIT-0 | David Reid |
 | stb_image, stb_truetype, stb_vorbis (bundled in raylib) | - | Public domain / MIT | Sean Barrett |
+| SDL3 (gamepad input) | 3.4.20 | zlib | Sam Lantinga and contributors |
 | Jolt Physics | 5.6.0 | MIT | Jorrit Rouwe and contributors |
 | nlohmann/json | 3.12.0 | MIT | Niels Lohmann |
 | doctest (tests only) | 2.5.3 | MIT | Viktor Kirilov |

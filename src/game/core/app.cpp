@@ -49,6 +49,7 @@ void App::shutdownAll() {
     assets_.unloadAll();
     renderer_.shutdown();
     audio_.shutdown();
+    eng::shutdownGamepads();
     CloseWindow();
 }
 
@@ -87,6 +88,7 @@ bool App::initWindow() {
     }
     SetExitKey(KEY_NULL);
     SetWindowMinSize(960, 540);
+    eng::initGamepads();
     if (!offline && settings_.fullscreen) ToggleBorderlessWindowed();
     return true;
 }
@@ -210,7 +212,7 @@ std::unique_ptr<Scene> App::makeScene(const std::string& name) {
         rc.seed = seed;
         rc.singleRoom = opt_.room.empty() ? "combat_pillars" : opt_.room;
         input_.clearSlots();
-        const int dev = IsGamepadAvailable(0) ? 1 : eng::kKeyboardDevice;
+        const int dev = eng::gamepadConnected(0) ? 1 : eng::kKeyboardDevice;
         input_.join(dev);
         if (dev != eng::kKeyboardDevice) input_.join(eng::kKeyboardDevice);
         rc.players.push_back(PlayerSetup{0, "knight", false});
