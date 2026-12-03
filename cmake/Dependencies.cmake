@@ -63,7 +63,44 @@ FetchContent_Declare(doctest
   GIT_SHALLOW TRUE
   SYSTEM)
 
-FetchContent_MakeAvailable(raylib JoltPhysics nlohmann_json doctest)
+# ---- SDL3 (gamepad input only) ----
+# raylib's GLFW backend only sees pads as generic HID devices: no Switch Pro handshake (a wired Pro
+# Controller sends nothing on Windows/macOS), a frozen mapping list, and unmapped pads read as all
+# zeros. SDL's HIDAPI drivers fix all of that. Window, GL, audio and keyboard/mouse stay on raylib, so
+# everything but the joystick stack is switched off.
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+set(SDL_UNINSTALL OFF CACHE BOOL "" FORCE)
+set(SDL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+set(SDL_VIDEO OFF CACHE BOOL "" FORCE)
+set(SDL_GPU OFF CACHE BOOL "" FORCE)
+set(SDL_RENDER OFF CACHE BOOL "" FORCE)
+set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
+set(SDL_POWER OFF CACHE BOOL "" FORCE)
+set(SDL_DIALOG OFF CACHE BOOL "" FORCE)
+set(SDL_TRAY OFF CACHE BOOL "" FORCE)
+set(SDL_JOYSTICK ON CACHE BOOL "" FORCE)
+set(SDL_HAPTIC ON CACHE BOOL "" FORCE)
+set(SDL_HIDAPI ON CACHE BOOL "" FORCE)
+set(SDL_SENSOR ON CACHE BOOL "" FORCE)
+set(SDL_HIDAPI_LIBUSB OFF CACHE BOOL "" FORCE)
+set(SDL_DBUS OFF CACHE BOOL "" FORCE)
+set(SDL_IBUS OFF CACHE BOOL "" FORCE)
+set(SDL_PIPEWIRE OFF CACHE BOOL "" FORCE)
+set(SDL_LIBURING OFF CACHE BOOL "" FORCE)
+set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)  # no SDL video, so no X11/Wayland needed
+FetchContent_Declare(SDL3
+  GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+  GIT_TAG release-3.4.20
+  GIT_SHALLOW TRUE
+  SYSTEM)
+
+FetchContent_MakeAvailable(raylib JoltPhysics nlohmann_json doctest SDL3)
 
 # cgltf ships inside raylib; expose its header to our code and tools.
 set(CGLTF_INCLUDE_DIR ${raylib_SOURCE_DIR}/src/external)

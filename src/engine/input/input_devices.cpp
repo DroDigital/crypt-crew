@@ -1,8 +1,12 @@
 #include "engine/input/input_devices.h"
 
+#include <SDL3/SDL.h>
+
 #include <cctype>
 #include <cmath>
 #include <string>
+
+#include "engine/core/log.h"
 
 namespace eng {
 
@@ -66,7 +70,165 @@ uint32_t padButtons(int pad, Vector2 move, float triggerDz) {
     return b;
 }
 
+void readRaylibPad(int p, RawDeviceState& s, const DeadZones& dz) {
+    s.connected = IsGamepadAvailable(p);
+    if (!s.connected) return;
+    s.family = detectPadFamily(GetGamepadName(p));
+    s.move = applyDeadZone(Vector2{GetGamepadAxisMovement(p, GAMEPAD_AXIS_LEFT_X), GetGamepadAxisMovement(p, GAMEPAD_AXIS_LEFT_Y)},
+                           dz.move);
+    s.aim = applyDeadZone(Vector2{GetGamepadAxisMovement(p, GAMEPAD_AXIS_RIGHT_X), GetGamepadAxisMovement(p, GAMEPAD_AXIS_RIGHT_Y)},
+                          dz.aim);
+    s.down = padButtons(p, s.move, dz.trigger);
+}
+
+// ---- SDL3 backend ----
+// Pads keep their index (device 1+p) while connected; a new pad takes the lowest free index,
+// matching the raylib/GLFW behaviour the router's reconnect logic expects.
+bool g_sdl = false;
+SDL_Gamepad* g_pads[kMaxPads] = {};
+SDL_JoystickID g_padIds[kMaxPads] = {};
+
+const char* orUnnamed(const char* s) { return s ? s : "(unnamed)"; }
+
+void openSdlPad(SDL_JoystickID id) {
+    for (int p = 0; p < kMaxPads; ++p)
+        if (g_pads[p] && g_padIds[p] == id) return;  // already open
+    for (int p = 0; p < kMaxPads; ++p) {
+        if (g_pads[p]) continue;
+        SDL_Gamepad* pad = SDL_OpenGamepad(id);
+        if (!pad) {
+            log::warn("gamepad: could not open %s: %s", orUnnamed(SDL_GetGamepadNameForID(id)), SDL_GetError());
+            return;
+        }
+        g_pads[p] = pad;
+        g_padIds[p] = id;
+        log::info("gamepad %d connected: %s", p + 1, orUnnamed(SDL_GetGamepadName(pad)));
+        return;
+    }
+    log::info("gamepad ignored (all %d gamepad slots in use): %s", kMaxPads, orUnnamed(SDL_GetGamepadNameForID(id)));
+}
+
+// Opens every connected pad that isn't open yet (at start-up, and when a slot frees up for a
+// fifth pad that was turned away).
+void openAllSdlPads() {
+    int count = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
+        for (int i = 0; i < count; ++i) openSdlPad(ids[i]);
+        SDL_free(ids);
+    }
+}
+
+void closeSdlPad(SDL_JoystickID id) {
+    bool closed = false;
+    for (int p = 0; p < kMaxPads; ++p) {
+        if (!g_pads[p] || g_padIds[p] != id) continue;
+        SDL_CloseGamepad(g_pads[p]);
+        g_pads[p] = nullptr;
+        g_padIds[p] = 0;
+        closed = true;
+        log::info("gamepad %d disconnected", p + 1);
+    }
+    if (closed) openAllSdlPads();
+}
+
+void pumpSdl() {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_GAMEPAD_ADDED) openSdlPad(e.gdevice.which);
+        else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closeSdlPad(e.gdevice.which);
+    }
+}
+
+PadFamily sdlPadFamily(SDL_Gamepad* pad) {
+    switch (SDL_GetGamepadType(pad)) {
+        case SDL_GAMEPAD_TYPE_PS3:
+        case SDL_GAMEPAD_TYPE_PS4:
+        case SDL_GAMEPAD_TYPE_PS5:
+            return PadFamily::PlayStation;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return PadFamily::Switch;
+        case SDL_GAMEPAD_TYPE_XBOX360:
+        case SDL_GAMEPAD_TYPE_XBOXONE:
+            return PadFamily::Xbox;
+        default:
+            return detectPadFamily(SDL_GetGamepadName(pad));
+    }
+}
+
+float sdlAxis(SDL_Gamepad* pad, SDL_GamepadAxis a) {
+    return std::fmax(static_cast<float>(SDL_GetGamepadAxis(pad, a)) / 32767.f, -1.f);
+}
+
+void readSdlPad(int p, RawDeviceState& s, const DeadZones& dz) {
+    SDL_Gamepad* pad = g_pads[p];
+    s.connected = pad != nullptr && SDL_GamepadConnected(pad);
+    if (!s.connected) return;
+    s.family = sdlPadFamily(pad);
+    s.move = applyDeadZone(Vector2{sdlAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), sdlAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)}, dz.move);
+    s.aim = applyDeadZone(Vector2{sdlAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), sdlAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)}, dz.aim);
+
+    // Face buttons are positional (south = A on Xbox, Cross on PlayStation, B on Switch),
+    // the same layout raylib's RIGHT_FACE_* buttons use.
+    auto d = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(pad, b); };
+    const bool ltDown = sdlAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > dz.trigger;   // 0..1 in SDL
+    const bool rtDown = sdlAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > dz.trigger;
+    uint32_t b = 0;
+    if (d(SDL_GAMEPAD_BUTTON_WEST) || rtDown) b |= kBtnAttack;
+    if (d(SDL_GAMEPAD_BUTTON_NORTH) || ltDown) b |= kBtnSpecial;
+    if (d(SDL_GAMEPAD_BUTTON_SOUTH) || d(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) b |= kBtnDodge;
+    if (d(SDL_GAMEPAD_BUTTON_EAST) || d(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) b |= kBtnInteract;
+    if (d(SDL_GAMEPAD_BUTTON_START)) b |= kBtnPause | kBtnJoin;
+    if (d(SDL_GAMEPAD_BUTTON_SOUTH)) b |= kBtnConfirm | kBtnJoin;
+    if (d(SDL_GAMEPAD_BUTTON_EAST) || d(SDL_GAMEPAD_BUTTON_BACK)) b |= kBtnBack;
+    if (d(SDL_GAMEPAD_BUTTON_DPAD_UP) || s.move.y < -0.6f) b |= kBtnUp;
+    if (d(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || s.move.y > 0.6f) b |= kBtnDown;
+    if (d(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || s.move.x < -0.6f) b |= kBtnLeft;
+    if (d(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || s.move.x > 0.6f) b |= kBtnRight;
+    s.down = b;
+}
+
 }  // namespace
+
+void initGamepads() {
+    if (g_sdl) return;
+    if (!SDL_Init(SDL_INIT_GAMEPAD)) {
+        log::warn("gamepad: SDL init failed (%s); falling back to raylib gamepads", SDL_GetError());
+        return;
+    }
+    g_sdl = true;
+    openAllSdlPads();
+    int count = 0;
+    // Joysticks SDL has no mapping for can't be read as gamepads; say so to make reports actionable.
+    if (SDL_JoystickID* ids = SDL_GetJoysticks(&count)) {
+        for (int i = 0; i < count; ++i) {
+            if (SDL_IsGamepad(ids[i])) continue;
+            char guid[33] = {};
+            SDL_GUIDToString(SDL_GetJoystickGUIDForID(ids[i]), guid, sizeof guid);
+            log::warn("gamepad: '%s' (GUID %s) has no gamepad mapping and is ignored",
+                      orUnnamed(SDL_GetJoystickNameForID(ids[i])), guid);
+        }
+        SDL_free(ids);
+    }
+}
+
+void shutdownGamepads() {
+    if (!g_sdl) return;
+    for (int p = 0; p < kMaxPads; ++p) {
+        if (g_pads[p]) SDL_CloseGamepad(g_pads[p]);
+        g_pads[p] = nullptr;
+    }
+    SDL_Quit();
+    g_sdl = false;
+}
+
+bool gamepadConnected(int pad) {
+    if (pad < 0 || pad >= kMaxPads) return false;
+    if (g_sdl) return g_pads[pad] != nullptr;
+    return IsGamepadAvailable(pad);
+}
 
 void pollDevices(RawDeviceState out[kMaxDevices], const DeadZones& dz) {
     // Keyboard + mouse (always connected).
@@ -85,21 +247,14 @@ void pollDevices(RawDeviceState out[kMaxDevices], const DeadZones& dz) {
     kb.mouse = GetMousePosition();
     kb.down = keyboardButtons();
 
+    if (g_sdl) pumpSdl();
     for (int p = 0; p < kMaxPads; ++p) {
         RawDeviceState& s = out[1 + p];
-        s.connected = IsGamepadAvailable(p);
         s.usesMouse = false;
-        if (!s.connected) {
-            s.move = s.aim = Vector2{0, 0};
-            s.down = 0;
-            continue;
-        }
-        s.family = detectPadFamily(GetGamepadName(p));
-        s.move = applyDeadZone(Vector2{GetGamepadAxisMovement(p, GAMEPAD_AXIS_LEFT_X), GetGamepadAxisMovement(p, GAMEPAD_AXIS_LEFT_Y)},
-                               dz.move);
-        s.aim = applyDeadZone(Vector2{GetGamepadAxisMovement(p, GAMEPAD_AXIS_RIGHT_X), GetGamepadAxisMovement(p, GAMEPAD_AXIS_RIGHT_Y)},
-                              dz.aim);
-        s.down = padButtons(p, s.move, dz.trigger);
+        s.move = s.aim = Vector2{0, 0};
+        s.down = 0;
+        if (g_sdl) readSdlPad(p, s, dz);
+        else readRaylibPad(p, s, dz);
     }
 }
 

@@ -43,7 +43,8 @@ or `~/.local/share/crypt-crew`.
 
 ## Build from source
 Requirements: CMake 3.25+, Ninja, a C++20 compiler (MSVC 2022, Apple Clang 14+, GCC 11+).
-Linux also needs X11/GL headers: `sudo apt install libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev`.
+Linux also needs X11/GL headers: `sudo apt install libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libudev-dev`
+(`libudev-dev` lets SDL3, which reads the gamepads, detect controllers through udev/hidraw).
 
 ```
 cmake --preset release
